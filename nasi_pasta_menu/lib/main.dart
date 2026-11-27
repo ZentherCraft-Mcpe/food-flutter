@@ -1,11 +1,16 @@
 
 import 'package:flutter/material.dart';
 
-import 'pages/home_page.dart';
-import 'pages/favorite_page.dart';
-import 'pages/profile_page.dart';
+import 'pages/login_page.dart';
+import 'pages/shop_page.dart';
+import 'pages/admin_dashboard_page.dart';
+import 'services/auth_service.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await AuthService.init();
+
   runApp(const MyApp());
 }
 
@@ -19,62 +24,73 @@ class MyApp extends StatelessWidget {
       title: 'Nasi & Pasta Menu',
       theme: ThemeData(
         primarySwatch: Colors.orange,
-        scaffoldBackgroundColor: const Color(0xFFF8F8F8),
+        useMaterial3: true,
       ),
-      home: const MainNavigation(),
+      home: const AuthGate(),
     );
   }
 }
 
-class MainNavigation extends StatefulWidget {
-  const MainNavigation({super.key});
+class AuthGate extends StatefulWidget {
+  const AuthGate({super.key});
 
   @override
-  State<MainNavigation> createState() => _MainNavigationState();
+  State<AuthGate> createState() => _AuthGateState();
 }
 
-class _MainNavigationState extends State<MainNavigation> {
-  int selectedIndex = 0;
+class _AuthGateState extends State<AuthGate> {
+  late Future<Widget> destination;
 
-  final List<Widget> pages = [
-    const HomePage(),
-    const FavoritePage(),
-    const ProfilePage(),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    destination = checkLogin();
+  }
+
+  Future<Widget> checkLogin() async {
+    if (AuthService.token == null) {
+      return const LoginPage();
+    }
+
+    try {
+      final profile = await AuthService.getProfile();
+
+      final data = profile['data'];
+      final user = profile['user'] ??
+          (data is Map
+              ? (data['user'] ?? data)
+              : profile);
+
+      final role = user is Map
+          ? user['role']?.toString()
+          : null;
+
+      if (role == 'admin') {
+        return const AdminDashboardPage();
+      }
+
+      return const ShopPage();
+    } catch (e) {
+      await AuthService.clearSession();
+      return const LoginPage();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(
-        index: selectedIndex,
-        children: pages,
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: selectedIndex,
-        onTap: (index) {
-          setState(() {
-            selectedIndex = index;
-          });
-        },
-        selectedItemColor: Colors.orange,
-        unselectedItemColor: Colors.grey,
-        backgroundColor: Colors.white,
-        type: BottomNavigationBarType.fixed,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home),
-            label: 'Beranda',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.favorite),
-            label: 'Favorit',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person),
-            label: 'Profil',
-          ),
-        ],
-      ),
+    return FutureBuilder<Widget>(
+      future: destination,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
+
+        return snapshot.data ?? const LoginPage();
+      },
     );
   }
 }
